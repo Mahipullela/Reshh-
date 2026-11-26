@@ -321,45 +321,108 @@ test("impact traversal terminates and returns unique resources for cyclic graphs
 });
 
 test("legacy database migration preserves existing records and relationships", async () => {
-  const sourceDirectory = path.join(root, "data");
-  const sourcePath = path.join(sourceDirectory, "reshh.sqlite");
-  assert.ok(fs.existsSync(sourcePath), "the existing application database must be available");
   const migrationDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "reshh-migration-test-"));
   const migrationPath = path.join(migrationDirectory, "reshh.sqlite");
   let migrationServer;
+  let legacyDb;
   let migratedDb;
   let output = "";
-
-  const sourceDb = new DatabaseSync(sourcePath, { readOnly: true });
-  const tableNames = ["architectures", "ontology_resources", "ontology_relationships", "pipelines", "incidents", "event_history"];
-  const baseline = Object.fromEntries(tableNames.map(table =>
-    [table, sourceDb.prepare(`SELECT COUNT(*) AS count FROM "${table}"`).get().count]
-  ));
-  const baselineRelationships = sourceDb.prepare("SELECT * FROM ontology_relationships ORDER BY id").all();
-  const baselineObservations = sourceDb.prepare("SELECT * FROM resource_observations ORDER BY id").all();
-  sourceDb.close();
-  for (const suffix of ["", "-wal", "-shm"]) {
-    const sourceFile = `${sourcePath}${suffix}`;
-    if (fs.existsSync(sourceFile)) fs.copyFileSync(sourceFile, `${migrationPath}${suffix}`);
-  }
-
-  const migrationPort = await availablePort();
-  const migrationUrl = `http://127.0.0.1:${migrationPort}`;
-  migrationServer = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "server.js"], {
-    cwd: root,
-    env: {
-      ...process.env,
-      HOST: "127.0.0.1",
-      PORT: String(migrationPort),
-      RESH_DATA_DIR: migrationDirectory,
-      RESH_AUTO_DETECTION: "false"
-    },
-    stdio: ["ignore", "pipe", "pipe"]
-  });
-  migrationServer.stdout.on("data", chunk => { output += chunk.toString(); });
-  migrationServer.stderr.on("data", chunk => { output += chunk.toString(); });
-
   try {
+    legacyDb = new DatabaseSync(migrationPath);
+    legacyDb.exec(`
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE architectures (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+        definition TEXT NOT NULL, selected INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+      );
+      CREATE TABLE ontology_resources (
+        id TEXT NOT NULL, architecture_id TEXT NOT NULL, name TEXT NOT NULL,
+        type TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', health TEXT NOT NULL DEFAULT 'unknown',
+        criticality TEXT NOT NULL DEFAULT 'medium', properties TEXT NOT NULL DEFAULT '{}',
+        monitoring_source TEXT NOT NULL DEFAULT '', team TEXT NOT NULL DEFAULT '',
+        ownership TEXT NOT NULL DEFAULT '', responsibility TEXT NOT NULL DEFAULT '',
+        notification_destination TEXT NOT NULL DEFAULT '', escalation_level TEXT NOT NULL DEFAULT 'standard',
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (id, architecture_id),
+        FOREIGN KEY(architecture_id) REFERENCES architectures(id) ON DELETE CASCADE
+      );
+      CREATE TABLE ontology_relationships (
+        id TEXT PRIMARY KEY, architecture_id TEXT NOT NULL, source_id TEXT NOT NULL,
+        target_id TEXT NOT NULL, type TEXT NOT NULL, direction TEXT NOT NULL DEFAULT 'directed',
+        description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+        FOREIGN KEY(architecture_id) REFERENCES architectures(id) ON DELETE CASCADE,
+        FOREIGN KEY(source_id,architecture_id) REFERENCES ontology_resources(id,architecture_id) ON DELETE CASCADE,
+        FOREIGN KEY(target_id,architecture_id) REFERENCES ontology_resources(id,architecture_id) ON DELETE CASCADE
+      );
+      CREATE TABLE resource_observations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, architecture_id TEXT NOT NULL, resource_id TEXT NOT NULL,
+        value TEXT NOT NULL, observed_at TEXT NOT NULL, source TEXT NOT NULL,
+        status TEXT NOT NULL, http_status INTEGER, response_time_ms INTEGER,
+        FOREIGN KEY(architecture_id) REFERENCES architectures(id) ON DELETE CASCADE,
+        FOREIGN KEY(resource_id,architecture_id) REFERENCES ontology_resources(id,architecture_id) ON DELETE CASCADE
+      );
+      CREATE TABLE pipelines (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, provider TEXT NOT NULL,
+        repository TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '',
+        lifecycle_status TEXT NOT NULL DEFAULT 'in_use', created_date TEXT, last_used_date TEXT,
+        expiry_date TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+      );
+      CREATE TABLE incidents (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, severity TEXT NOT NULL,
+        description TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL, timeline TEXT NOT NULL, service_name TEXT,
+        source TEXT NOT NULL DEFAULT 'operator', detection_key TEXT,
+        architecture_id TEXT NOT NULL DEFAULT ''
+      );
+      CREATE TABLE event_history (
+        id TEXT PRIMARY KEY, event_type TEXT NOT NULL, severity TEXT NOT NULL DEFAULT 'info',
+        message TEXT NOT NULL, source TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO architectures VALUES
+        ('legacy-a','Legacy architecture A','','{}',1,'2026-11-26T10:00:00.000Z','2026-11-26T10:00:00.000Z'),
+        ('legacy-b','Legacy architecture B','','{}',0,'2026-11-26T10:00:00.000Z','2026-11-26T10:00:00.000Z');
+      INSERT INTO ontology_resources(id,architecture_id,name,type,health,properties,updated_at) VALUES
+        ('shared','legacy-a','Shared A','Service','healthy','{}','2026-11-26T10:00:00.000Z'),
+        ('api','legacy-a','API A','Application','unknown','{}','2026-11-26T10:00:00.000Z'),
+        ('shared','legacy-b','Shared B','Service','failed','{}','2026-11-26T10:00:00.000Z');
+      INSERT INTO ontology_relationships VALUES
+        ('legacy-rel','legacy-a','api','shared','dependsOn','directed','legacy edge','2026-11-26T10:00:00.000Z');
+      INSERT INTO resource_observations(architecture_id,resource_id,value,observed_at,source,status,http_status,response_time_ms) VALUES
+        ('legacy-a','shared','200','2026-11-26T10:00:00.000Z','legacy-test','healthy',200,12);
+      INSERT INTO pipelines VALUES
+        ('legacy-pipeline','Legacy pipeline','Jenkins','','','in_use',NULL,NULL,NULL,'2026-11-26T10:00:00.000Z','2026-11-26T10:00:00.000Z');
+      INSERT INTO incidents VALUES
+        ('legacy-incident','Legacy incident','high','Preserve me','open','2026-11-26T10:00:00.000Z',
+         '2026-11-26T10:00:00.000Z','[]',NULL,'operator',NULL,'legacy-a');
+      INSERT INTO event_history VALUES
+        ('legacy-event','legacy.test','info','Preserve this event','migration-test','{}','2026-11-26T10:00:00.000Z');
+    `);
+    const tableNames = ["architectures", "ontology_resources", "ontology_relationships", "resource_observations", "pipelines", "incidents", "event_history"];
+    const baseline = Object.fromEntries(tableNames.map(table => [
+      table,
+      legacyDb.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all()
+    ]));
+    legacyDb.close();
+    legacyDb = null;
+
+    const migrationPort = await availablePort();
+    const migrationUrl = `http://127.0.0.1:${migrationPort}`;
+    migrationServer = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "server.js"], {
+      cwd: root,
+      env: {
+        ...process.env,
+        HOST: "127.0.0.1",
+        PORT: String(migrationPort),
+        RESH_DATA_DIR: migrationDirectory,
+        RESH_AUTO_DETECTION: "false"
+      },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    migrationServer.stdout.on("data", chunk => { output += chunk.toString(); });
+    migrationServer.stderr.on("data", chunk => { output += chunk.toString(); });
+
     const deadline = Date.now() + 15000;
     let health;
     while (Date.now() < deadline) {
@@ -377,26 +440,40 @@ test("legacy database migration preserves existing records and relationships", a
 
     migratedDb = new DatabaseSync(migrationPath, { readOnly: true });
     for (const table of tableNames) {
-      assert.equal(migratedDb.prepare(`SELECT COUNT(*) AS count FROM "${table}"`).get().count, baseline[table], `${table} records must be preserved`);
+      const migratedRows = migratedDb.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all();
+      assert.deepEqual(migratedRows, baseline[table], `${table} records must survive migration`);
     }
-    for (const observation of baselineObservations) {
-      assert.deepEqual(
-        migratedDb.prepare("SELECT * FROM resource_observations WHERE id=?").get(observation.id),
-        observation,
-        `resource observation ${observation.id} must be preserved`
-      );
+    const resourceKey = migratedDb.prepare("PRAGMA table_info(ontology_resources)").all()
+      .filter(column => column.pk > 0)
+      .sort((left, right) => left.pk - right.pk)
+      .map(column => column.name);
+    assert.deepEqual(resourceKey, ["architecture_id", "id"], "resource primary key must use architecture-scoped order");
+    const relationshipForeignKeys = migratedDb.prepare("PRAGMA foreign_key_list(ontology_relationships)").all();
+    for (const resourceColumn of ["source_id", "target_id"]) {
+      const groups = new Map();
+      for (const key of relationshipForeignKeys) {
+        if (!groups.has(key.id)) groups.set(key.id, []);
+        groups.get(key.id).push(key);
+      }
+      assert.ok([...groups.values()].some(group =>
+        group.some(key => key.seq === 0 && key.from === "architecture_id" && key.to === "architecture_id") &&
+        group.some(key => key.seq === 1 && key.from === resourceColumn && key.to === "id")
+      ), `${resourceColumn} must reference a resource within the same architecture`);
     }
-    for (const relationship of baselineRelationships) {
-      assert.deepEqual(
-        migratedDb.prepare("SELECT * FROM ontology_relationships WHERE id=?").get(relationship.id),
-        relationship,
-        `relationship ${relationship.id} must be preserved`
-      );
+    const observationForeignKeys = migratedDb.prepare("PRAGMA foreign_key_list(resource_observations)").all();
+    const observationGroups = new Map();
+    for (const key of observationForeignKeys) {
+      if (!observationGroups.has(key.id)) observationGroups.set(key.id, []);
+      observationGroups.get(key.id).push(key);
     }
+    assert.ok([...observationGroups.values()].some(group =>
+      group.some(key => key.seq === 0 && key.from === "architecture_id" && key.to === "architecture_id") &&
+      group.some(key => key.seq === 1 && key.from === "resource_id" && key.to === "id")
+    ), "observations must reference a resource within the same architecture");
     assert.equal(migratedDb.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
     assert.deepEqual(migratedDb.prepare("PRAGMA foreign_key_check").all(), []);
     const architecture = await fetch(`${migrationUrl}/api/architectures`).then(response => response.json());
-    assert.equal(architecture.architectures.length, baseline.architectures);
+    assert.equal(architecture.architectures.length, baseline.architectures.length);
 
     const graphResponse = await fetch(`${migrationUrl}/api/architectures`, {
       method: "POST",
@@ -411,12 +488,16 @@ test("legacy database migration preserves existing records and relationships", a
     const createdGraph = await graphResponse.json();
     assert.equal(createdGraph.graph.relationships.length, 1);
   } finally {
+    if (legacyDb) legacyDb.close();
     if (migratedDb) migratedDb.close();
     if (migrationServer.exitCode === null) {
       const exited = new Promise(resolve => migrationServer.once("exit", resolve));
       migrationServer.kill("SIGTERM");
       await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 5000))]);
-      if (migrationServer.exitCode === null) migrationServer.kill();
+      if (migrationServer.exitCode === null) {
+        migrationServer.kill();
+        await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 1000))]);
+      }
     }
     for (const name of fs.readdirSync(migrationDirectory)) {
       const file = path.join(migrationDirectory, name);
