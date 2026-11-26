@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Local database
+data/
+*.db
+*.sqlite
+*.sqlite3
+*-wal
+*-shm
+
+# Build output
+dist/
+build/
+coverage/
+
+# Editor settings
+.vscode/
+
+# Logs and OS files
+*.log
+.DS_Store
+
+# Legacy scripts
+scripts/*.ps1

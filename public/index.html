@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101116">
+  <title>Reshh — Observability & Incident Response</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="Reshh home"><span class="brand-icon">R</span><span>reshh<span class="brand-period">.</span></span></a>
+      <div class="workspace-label">WORKSPACE</div>
+      <div class="workspace-switch"><span class="workspace-mark">R</span><span id="workspace-name">Connecting</span><span class="chevron">⌄</span></div>
+      <div class="nav-label">OBSERVE</div>
+      <nav id="navigation" aria-label="Main navigation">
+        <button class="nav-item active" data-view="overview"><span class="nav-icon">◫</span>Overview</button>
+        <button class="nav-item" data-view="architectures"><span class="nav-icon">◇</span>Architecture Management</button>
+        <button class="nav-item" data-view="inventory"><span class="nav-icon">▦</span>Infrastructure Inventory</button>
+        <button class="nav-item" data-view="topology"><span class="nav-icon">⌬</span>Dependency Topology</button>
+        <button class="nav-item" data-view="resource-health"><span class="nav-icon">◉</span>Resource Health</button>
+        <button class="nav-item" data-view="connectors"><span class="nav-icon">⇄</span>Connectors</button>
+        <button class="nav-item" data-view="impact"><span class="nav-icon">↯</span>Impact Analysis</button>
+        <button class="nav-item" data-view="responsibility"><span class="nav-icon">◎</span>Team Impact Alerts</button>
+        <div class="nav-label secondary-label">RESPOND</div>
+        <button class="nav-item" data-view="incidents"><span class="nav-icon">◉</span>Incident Response<span class="nav-count accent-count" id="incident-count">0</span></button>
+        <button class="nav-item" data-view="root-cause"><span class="nav-icon">⌕</span>Root cause</button>
+        <button class="nav-item" data-view="recovery"><span class="nav-icon">↗</span>Recovery Center</button>
+        <div class="nav-label secondary-label">ANALYZE</div>
+        <button class="nav-item" data-view="analytics"><span class="nav-icon">▥</span>Analytics</button>
+        <div class="nav-label secondary-label">HISTORY</div>
+        <button class="nav-item" data-view="event-history"><span class="nav-icon">≡</span>Event History</button>
+        <button class="nav-item" data-view="incident-history"><span class="nav-icon">◷</span>Incident History</button>
+        <button class="nav-item" data-view="recovery-audit"><span class="nav-icon">✓</span>Recovery Audit</button>
+        <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span>Settings</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="workspace-health"><span class="pulse-dot"></span><span id="connection-label">Connecting to API</span></div>
+        <div class="user-card"><div class="avatar">OP</div><div><strong id="user-name">Operator</strong><small id="user-context">Local workspace</small></div><button class="user-menu" id="logout-button" data-action="logout" type="button" hidden>Sign out</button></div>
+      </div>
+    </aside>
+    <main class="main-area">
+      <header class="topbar"><div class="breadcrumbs"><span id="breadcrumb-workspace">Connecting</span> <span>/</span> <strong id="breadcrumb">Overview</strong></div><div class="topbar-right"><span class="live-indicator" id="live-indicator"><i></i><span id="live-label">CONNECTING</span></span><span class="updated-label" id="last-updated">Waiting for telemetry</span><button class="icon-button" id="refresh-button" aria-label="Refresh data" title="Refresh">↻</button></div></header>
+      <section id="content" class="content" aria-live="polite"><div class="loading-state">Connecting to your monitoring API…</div></section>
+      <footer class="footer"><span>RESH OBSERVABILITY</span><span id="footer-host">Local telemetry · updating every 15 seconds</span></footer>
+    </main>
+  </div>
+</body>
+</html>
